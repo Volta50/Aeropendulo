@@ -1,0 +1,5 @@
+# Las capturas se quedan locales: solo se versionan los CSV usados en el analisis.
+# Para versionar uno nuevo, agregar una excepcion "!ruta" (o git add -f).
+# Los datos de referencia de v5 (rampa del motor, ensayo PID) siguen en firmware/v5/telemetria.
+registros/*.csv
+experimentos/*.csv
