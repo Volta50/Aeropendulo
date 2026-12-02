@@ -46,6 +46,10 @@ private:
     float _J, _m1, _m2, _l1, _l2, _b, _mgl;
     float _slopeTorque1, _slopeTorque2, _b_mot;
 
+    // Torque de control para telemetría [N·m]
+    float _tauCalc;   // tau_total calculado por la ley de control (antes de saturar)
+    float _tauSat;    // torque equivalente al PWM realmente aplicado (después de saturar)
+
     // Métodos de controladores específicos
     void calcDynGains(float currentAngle);
     void PIDcontroller(); 
@@ -55,6 +59,7 @@ private:
     float Voltage2PWM(float voltage);
     float Voltage2Torque(float voltage);
     float Torque2Voltage(float torque);
+    float VoltageCmd2Torque(float voltage); // Inversa exacta de Torque2Voltage
 
 public:
     plantController(plantStatus* plantaPtr);
@@ -76,6 +81,10 @@ public:
 
     // Referencia activa (NAN si el PID no esta controlando)
     float getSetpoint() const { return (_currentMode == CTRL_NONE) ? NAN : _setpointAngle; }
+
+    // Torque de control [N·m] antes y después de la saturación (NAN si el PID no esta controlando)
+    float getTauCalc() const { return (_currentMode == CTRL_NONE) ? NAN : _tauCalc; }
+    float getTauSat()  const { return (_currentMode == CTRL_NONE) ? NAN : _tauSat; }
 
     // true mientras la secuencia de referencias (comando F) esta en curso
     bool isSequenceActive() const { return _currentMode == CTRL_SEQUENCE; }

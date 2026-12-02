@@ -7,6 +7,8 @@ plantController::plantController(plantStatus* plantaPtr) {
     _Kp = 1.0; _Ki = 0.0; _Kd = 0.0; 
     _errorPrev = 0; 
     _integral = 0;
+    _tauCalc = 0.0f;
+    _tauSat = 0.0f;
     
     // Tiempo de muestreo matemático fundamental (Ts = 10ms -> 100Hz)
     _Ts = 0.004f; 
@@ -19,7 +21,7 @@ plantController::plantController(plantStatus* plantaPtr) {
     _l1 = 0.1590f;
     _l2 = 0.0680f;
     _b = 0.000675f;
-    _mgl = 0.0267f;
+    _mgl = 0.0107f;
 
     // Pendientes predefinidas y valores LUT
     _slopeTorque1 = 0.0121f;//0.01302f;//0.008107f;//0.00901f;
@@ -157,6 +159,20 @@ float plantController::Torque2Voltage(float torque) {
     }
     return (torque < 0.0f) ? -voltage : voltage;
 }
+
+// Inversa exacta de Torque2Voltage: torque que la ley de control asume aplicar
+// con un voltaje de comando dado. Se usa para reportar el torque después de la
+// saturación con la misma relación con la que se calculó el PWM.
+float plantController::VoltageCmd2Torque(float voltage) {
+    float v_abs = fabs(voltage);
+    float torque = 0.0f;
+    if (v_abs <= 2.4f) {
+        torque = v_abs * _slopeTorque1;
+    } else {
+        torque = (2.4f * _slopeTorque1) + ((v_abs - 2.4f) * _slopeTorque2);
+    }
+    return (voltage < 0.0f) ? -torque : torque;
+}
 // =========================================================
 // LÓGICA DE CONTROLADORES
 // =========================================================
@@ -174,6 +190,8 @@ void plantController::PIDcontroller() {
     if (_planta->angulo_as5600 > 135.0f && _planta->angulo_as5600 < 300.0f) {
         _planta->applyMotor(0.0, 0, false);
         _integral = 0.0f; 
+        _tauCalc = 0.0f;
+        _tauSat = 0.0f;
         return; 
     }
     
@@ -217,8 +235,12 @@ void plantController::PIDcontroller() {
     float required_voltage = Torque2Voltage(tau_total);
     float duty_calc = Voltage2PWM(required_voltage);
 
-    if (duty_calc > _maxSpeedPWM) duty_calc = _maxSpeedPWM;
-    if (duty_calc < -_maxSpeedPWM) duty_calc = -_maxSpeedPWM;
+    _tauCalc = tau_total;   // antes de saturar
+    _tauSat = tau_total;    // si no hay saturación, coinciden
+    if (duty_calc > _maxSpeedPWM || duty_calc < -_maxSpeedPWM) {
+        duty_calc = (duty_calc > 0.0f) ? _maxSpeedPWM : -_maxSpeedPWM;
+        _tauSat = VoltageCmd2Torque(PWM2Voltage(duty_calc)); // después de saturar
+    }
 
     float duty = fabs(duty_calc);
     int direction = (duty_calc >= 0.0f) ? -1 : 1; 

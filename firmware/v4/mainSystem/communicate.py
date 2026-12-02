@@ -11,6 +11,11 @@ import os
 PUERTO = 'COM10'     # Puerto por defecto. Tambien: python communicate.py COM5
 BAUD_RATE = 921600   
 
+# Paquete despues del header 0xAA 0xBB (debe coincidir con SensorDataPacket en syncMenu.h):
+# timestamp(uint32) + pwm, angulo, ax, ay, az, gx, gy, gz, ref, tau_calc, tau_sat (11 float) + estado, footer
+FORMATO_PAQUETE = '<I11fBB'
+TAM_PAQUETE = struct.calcsize(FORMATO_PAQUETE)   # 50 bytes
+
 def elegir_puerto():
     """Usa el puerto pedido (argumento o PUERTO); si no existe, lista los disponibles."""
     pedido = sys.argv[1] if len(sys.argv) > 1 else PUERTO
@@ -53,11 +58,13 @@ nombre_archivo = os.path.join(directorio_script, nombre_base)
 cabeceras_csv = [
     "Timestamp_us", "PWM_Porcentaje", "Angulo_Grados", 
     "Acc_X", "Acc_Y", "Acc_Z", 
-    "Gyr_X", "Gyr_Y", "Gyr_Z", "Referencia", "Estado"
+    "Gyr_X", "Gyr_Y", "Gyr_Z", "Referencia", "Estado",
+    "Torque_Calc_Nm", "Torque_Sat_Nm"   # al final para no desplazar las columnas anteriores
 ]
 
 # CSV del experimento (escalon / rampas / secuencia F): tiempo relativo desde la 1ra muestra
-cabeceras_exp = ["Tiempo_s"] + cabeceras_csv[:-1]
+# (mismas columnas sin Estado; los torques quedan al final)
+cabeceras_exp = ["Tiempo_s"] + [c for c in cabeceras_csv if c != "Estado"]
 NOMBRES_ESTADO = {1: "escalon", 2: "rampa", 3: "rampa_desc", 4: "rampa_ascdesc", 5: "secuencia"}
 
 # Estado del experimento en curso
@@ -131,20 +138,21 @@ try:
         
         while True:
             if esp32.read(1) == b'\xAA' and esp32.read(1) == b'\xBB':
-                raw_data = esp32.read(42)
+                raw_data = esp32.read(TAM_PAQUETE)
                 
-                if len(raw_data) == 42:
-                    datos = struct.unpack('<I9fBB', raw_data)
+                if len(raw_data) == TAM_PAQUETE:
+                    datos = struct.unpack(FORMATO_PAQUETE, raw_data)
                     timestamp, pwm, angulo = datos[0], datos[1], datos[2]
                     ax, ay, az = datos[3], datos[4], datos[5]
                     gx, gy, gz = datos[6], datos[7], datos[8]
                     ref = datos[9]
-                    estado = datos[10]
-                    footer = datos[11]
+                    tau_calc, tau_sat = datos[10], datos[11]
+                    estado = datos[12]
+                    footer = datos[13]
                     
                     if footer == 0xCC:
                         fila = [timestamp, pwm, angulo, ax, ay, az, gx, gy, gz, ref]
-                        escritor.writerow(fila + [estado])
+                        escritor.writerow(fila + [estado, tau_calc, tau_sat])
                         paquetes_recibidos += 1
                         if paquetes_recibidos % 50 == 0:
                             archivo_csv.flush()  # permite al visualizador leer casi en tiempo real
@@ -159,7 +167,7 @@ try:
 
                         if archivo_exp is not None:
                             t_rel = ((timestamp - ts_inicio_exp) & 0xFFFFFFFF) / 1e6  # tolera overflow de micros()
-                            escritor_exp.writerow([f"{t_rel:.6f}"] + fila)
+                            escritor_exp.writerow([f"{t_rel:.6f}"] + fila + [tau_calc, tau_sat])
                             muestras_exp += 1
                         
                         if paquetes_recibidos % 200 == 0:

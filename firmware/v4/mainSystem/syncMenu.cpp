@@ -157,6 +157,8 @@ void SyncMenu::transmitData(uint32_t frequencyHz) {
         packet.gz = _planta->gz;
         
         packet.ref = _controlador->getSetpoint();
+        packet.tau_calc = _controlador->getTauCalc();
+        packet.tau_sat = _controlador->getTauSat();
         // Estado: perfil de motor (1=escalon, 2/3/4=rampas) o secuencia de referencias PID (5)
         uint8_t estado = (uint8_t)_planta->getProfile();
         if (estado == 0 && _controlador->isSequenceActive()) estado = ESTADO_SECUENCIA;

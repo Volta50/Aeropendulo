@@ -12,6 +12,8 @@ captura nueva, cambia solo al archivo nuevo.
 Grafica 1: Angulo real y Referencia (grados)
 Grafica 2: PWM (%) vs tiempo
 Grafica 3: Giroscopio Gyr_Z (rad/s)
+Grafica 4: Torque de control antes y despues de saturar (N·m)
+           (solo si el CSV trae Torque_Calc_Nm / Torque_Sat_Nm)
 """
 import argparse
 import glob
@@ -47,6 +49,8 @@ class LectorCSV:
         self.ref = deque()
         self.pwm = deque()
         self.gz = deque()
+        self.tc = deque()                 # torque calculado (antes de saturar)
+        self.tsat = deque()               # torque despues de saturar
         self.resto = b""
         self.ts_last = None
         self.t_acum = 0.0
@@ -71,6 +75,8 @@ class LectorCSV:
         self.i_ang = idx.get("Angulo_Grados")
         self.i_gz = idx.get("Gyr_Z")
         self.i_ref = idx.get("Referencia")      # None en CSV antiguos
+        self.i_tc = idx.get("Torque_Calc_Nm")   # None en CSV sin torque
+        self.i_tsat = idx.get("Torque_Sat_Nm")
         # Archivo grande: saltar al final y descartar la linea parcial
         inicio = self.f.tell()
         tam = os.path.getsize(ruta)
@@ -107,6 +113,8 @@ class LectorCSV:
             pwm = float(campos[self.i_pwm])
             gz = float(campos[self.i_gz])
             ref = float(campos[self.i_ref]) if self.i_ref is not None else NAN
+            tc = float(campos[self.i_tc]) if self.i_tc is not None else NAN
+            tsat = float(campos[self.i_tsat]) if self.i_tsat is not None else NAN
         except (ValueError, IndexError, TypeError):
             return
 
@@ -125,34 +133,41 @@ class LectorCSV:
         self.ref.append(ref)
         self.pwm.append(pwm)
         self.gz.append(gz)
+        self.tc.append(tc)
+        self.tsat.append(tsat)
 
         while self.t[-1] - self.t[0] > self.ventana:
             self.t.popleft(); self.ang.popleft(); self.ref.popleft()
             self.pwm.popleft(); self.gz.popleft()
+            self.tc.popleft(); self.tsat.popleft()
 
 
 class Visor:
     def __init__(self, lector):
         self.lector = lector
-        self.fig, (self.ax1, self.ax2, self.ax3) = plt.subplots(
-            3, 1, sharex=True, figsize=(11, 9),
-            gridspec_kw={"height_ratios": [3, 2, 2]})
+        self.fig, (self.ax1, self.ax2, self.ax3, self.ax4) = plt.subplots(
+            4, 1, sharex=True, figsize=(11, 11),
+            gridspec_kw={"height_ratios": [3, 2, 2, 2]})
 
         self.l_ang, = self.ax1.plot([], [], color="tab:blue", lw=1.6, label="Ángulo real [°]")
         self.l_ref, = self.ax1.plot([], [], "--", color="tab:green", lw=1.6, label="Referencia [°]")
         self.l_pwm, = self.ax2.plot([], [], color="tab:red", lw=1.4, label="PWM [%]")
         self.l_gz, = self.ax3.plot([], [], color="tab:purple", lw=1.2, label="Gyr_Z [rad/s]")
+        self.l_tc, = self.ax4.plot([], [], color="tab:orange", lw=1.2, label="τ calculado (antes de saturar)")
+        self.l_tsat, = self.ax4.plot([], [], "--", color="black", lw=1.2, label="τ aplicado (después de saturar)")
 
         self.ax1.set_ylabel("Ángulo [°]")
         self.ax2.set_ylabel("PWM [%]")
         self.ax2.set_ylim(-5, 105)
         self.ax3.set_ylabel("Gyro Z [rad/s]")
-        self.ax3.set_xlabel("Tiempo [s]")
-        for ax in (self.ax1, self.ax2, self.ax3):
+        self.ax4.set_ylabel("Torque [N·m]")
+        self.ax4.set_xlabel("Tiempo [s]")
+        for ax in (self.ax1, self.ax2, self.ax3, self.ax4):
             ax.grid(True, linestyle="--", alpha=0.5)
         self.ax1.legend(handles=[self.l_ang, self.l_ref], loc="upper left")
         self.ax2.legend(loc="upper left")
         self.ax3.legend(loc="upper left")
+        self.ax4.legend(loc="upper left")
         self.ax1.set_title(" ", fontsize=10)   # reserva espacio para el titulo dinamico
         self.fig.tight_layout()
 
@@ -175,11 +190,15 @@ class Visor:
         ref = np.fromiter(L.ref, float)[::paso]
         pwm = np.fromiter(L.pwm, float)[::paso]
         gz = np.fromiter(L.gz, float)[::paso]
+        tc = np.fromiter(L.tc, float)[::paso]
+        tsat = np.fromiter(L.tsat, float)[::paso]
 
         self.l_ang.set_data(t, ang)
         self.l_ref.set_data(t, ref)
         self.l_pwm.set_data(t, pwm)
         self.l_gz.set_data(t, gz)
+        self.l_tc.set_data(t, tc)
+        self.l_tsat.set_data(t, tsat)
 
         t_fin = L.t[-1]
         self.ax1.set_xlim(max(L.t[0], t_fin - L.ventana), t_fin + 0.05 * L.ventana)
@@ -189,13 +208,16 @@ class Visor:
         lim = self._limites(gz, minimo=0.2)
         if lim:
             self.ax3.set_ylim(*lim)
+        lim = self._limites(tc, tsat, minimo=0.002)
+        if lim:
+            self.ax4.set_ylim(*lim)
 
         r = L.ref[-1]
         ref_txt = "—" if math.isnan(r) else f"{r:6.1f}°"
         self.ax1.set_title(
             f"{os.path.basename(L.ruta)}   |   Ang {L.ang[-1]:6.1f}°   Ref {ref_txt}   "
             f"PWM {L.pwm[-1]:5.1f}%   GyrZ {L.gz[-1]:6.2f} rad/s", fontsize=10)
-        return [self.l_ang, self.l_ref, self.l_pwm, self.l_gz]
+        return [self.l_ang, self.l_ref, self.l_pwm, self.l_gz, self.l_tc, self.l_tsat]
 
 
 def main():
