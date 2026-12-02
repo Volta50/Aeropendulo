@@ -31,6 +31,10 @@ static float clampf(float x, float lo, float hi) {
     return (x < lo) ? lo : (x > hi) ? hi : x;
 }
 
+static float mediana3(float a, float b, float c) {
+    return fmaxf(fminf(a, b), fminf(fmaxf(a, b), c));
+}
+
 plantController::plantController(plantStatus* plantaPtr) {
     _planta = plantaPtr;
     _currentMode = CTRL_NONE;
@@ -44,6 +48,8 @@ plantController::plantController(plantStatus* plantaPtr) {
     _signoSaturacion = 0;
     _tauCmd = NAN;
     _filteredGz = 0.0f;
+    _gzHist[0] = _gzHist[1] = 0.0f;
+    _permitirReversa = false;             // Se sobrescribe en setup() con setReversa()
     _tipoControl = CTRL_TIPO_PID;
     _hinf = nullptr;
     _tauLin = 0.0f;
@@ -122,6 +128,7 @@ void plantController::resetPIDState() {
     _signoSaturacion = 0;
     _tauCmd = NAN;
     _filteredGz = -_planta->gz;   // Arranca el filtro en la medida actual (sin transitorio)
+    _gzHist[0] = _gzHist[1] = _filteredGz;
     _refFiltered = anguloContinuo(_planta->angulo_as5600);   // El prefiltro parte del angulo actual
 }
 
@@ -235,8 +242,16 @@ void plantController::update() {
         _refFiltered = _setpointAngle;
     }
 
-    // Filtro del gyro: lo usa el PID, pero corre siempre para que el cambio a PID sea sin salto
-    _filteredGz = _alphaGyro * (-_planta->gz) + (1.0f - _alphaGyro) * _filteredGz;
+    // Filtro del gyro: lo usan PID y LQR, corre siempre para que el cambio de controlador sea sin salto.
+    // 1) Mediana de 3: el MPU6050 da lecturas falsas de UNA muestra (p. ej. -4.5 rad/s entre dos de -0.5,
+    //    registro v7 2026-12-02_12-56-45). Con K2 del LQR eso pedia torque negativo -> el motor se invertia
+    //    un tick al 55-70 %. La mediana las elimina con 1 tick de retardo como maximo.
+    // 2) EMA con constante de tiempo TAU_GYRO_S.
+    const float gz = -_planta->gz;
+    const float gzMed = mediana3(gz, _gzHist[0], _gzHist[1]);
+    _gzHist[1] = _gzHist[0];
+    _gzHist[0] = gz;
+    _filteredGz = _alphaGyro * gzMed + (1.0f - _alphaGyro) * _filteredGz;
 
     if (_tipoControl == CTRL_TIPO_LQR) {
         LQRcontroller(angulo);
@@ -378,12 +393,20 @@ void plantController::LQRcontroller(float angulo) {
     applyTorque(_tauLin + _mgl * sinf(theta_rad));
 }
 
-// Torque pedido -> PWM (modelo del motor), saturacion y direccion. Comun a PID y H-inf.
+// Torque pedido -> PWM (modelo del motor), saturacion y direccion. Comun a PID, H-inf y LQR.
+// Sin reversa (_permitirReversa = false) el torque se limita a >= 0: la helice solo empuja en un
+// sentido (tau_min = 0, como en el modelo de MATLAB). Ese limite cuenta como saturacion inferior
+// (_signoSaturacion = -1) para que el anti-windup del PID y del H-inf no integre hacia abajo
+// mientras el motor esta en 0.
 void plantController::applyTorque(float tauTotal) {
     _tauCmd = tauTotal;
 
+    const bool satInferior = !_permitirReversa && tauTotal < 0.0f;
+    if (satInferior) tauTotal = 0.0f;
+
     float duty_calc = Voltage2PWM(Torque2Voltage(tauTotal));
-    _signoSaturacion = (duty_calc > _maxSpeedPWM) ? 1 : (duty_calc < -_maxSpeedPWM) ? -1 : 0;
+    _signoSaturacion = (duty_calc > _maxSpeedPWM) ? 1
+                     : (duty_calc < -_maxSpeedPWM || satInferior) ? -1 : 0;
     duty_calc = clampf(duty_calc, -_maxSpeedPWM, _maxSpeedPWM);
 
     float duty = fabs(duty_calc);

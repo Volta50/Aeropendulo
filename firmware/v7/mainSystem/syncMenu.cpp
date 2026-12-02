@@ -45,6 +45,7 @@ void SyncMenu::printGains() {
 }
 
 void SyncMenu::printControllers() {
+    Serial.printf("Reversa del motor: %s\n", _controlador->getReversa() ? "permitida" : "NO (torque >= 0)");
     Serial.printf("Controladores: C0 = PID");
     for (int i = 0; i < HINF_NUM_JUEGOS; i++) Serial.printf(" | C%d = H-inf '%s'", i + 1, HINF_JUEGOS[i].nombre);
     Serial.printf(" | C%d = LQR", CTRL_TIPO_LQR);

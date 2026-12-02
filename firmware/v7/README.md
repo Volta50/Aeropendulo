@@ -148,6 +148,15 @@ Primera prueba sugerida: `C3`, `P50,70`, luego `F40,60,50,30,50,3000`. Compara c
 - `CTRL_TIPO_LQR = HINF_NUM_JUEGOS + 1`: si se agregan juegos H∞ en `hinfCoeffs.h`, el número del LQR se corre.
 - Python: menú de `communicate.py` con `C3` y `L`.
 - Telemetría: **sin cambios** (mismo paquete de 52 bytes).
+- **Mediana de 3 en el gyro** (antes del filtro EMA). El MPU6050 da lecturas falsas de una sola muestra
+  (p. ej. −4.5 rad/s entre dos de −0.5; 228 saltos > 1 rad/s en `registro_datos_2026-12-02_12-56-45.csv`,
+  también aparecen en v6). Con `K2` del LQR cada pico pedía torque negativo y **el motor se invertía un tick al
+  55–70 % de PWM**. La mediana los elimina con 1 tick de retardo como máximo. Afecta también al PID (Kd).
+- **Sin reversa por defecto** (`PERMITIR_REVERSA = false` en `mainSystem.ino`): el torque pedido se limita a
+  ≥ 0, como en el modelo de MATLAB (`tau_min = 0`). Ese límite cuenta como saturación inferior para el
+  anti-windup del PID y del H∞ (no integran hacia abajo mientras el motor está en 0). Para bajar, el péndulo cae
+  por gravedad; cerca de 180° no hay con qué frenar si se pasa. Con `true` vuelve el comportamiento de v6.
+  `C` muestra si la reversa está permitida.
 
 ## Controlador H∞
 

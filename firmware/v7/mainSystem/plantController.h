@@ -38,6 +38,8 @@ private:
     float _tauCmd;               // Torque pedido por la ley de control antes de saturar [N m]
     int _signoSaturacion;        // +1 / -1 si la salida quedo saturada en el ciclo anterior, 0 si no
     float _filteredGz;           // Filtro pasa-bajos del gyro para el termino derivativo
+    float _gzHist[2];            // 2 muestras anteriores del gyro (mediana de 3: quita picos sueltos)
+    bool _permitirReversa;       // false: torque minimo 0 (helice en un solo sentido, como el modelo)
     ControlMode _currentMode;
 
     // Seleccion de controlador (comando C)
@@ -99,6 +101,10 @@ public:
     float getKi() const { return _Ki; }
     float getKd() const { return _Kd; }
     float getTorqueSat() const { return _torqueSat; }
+
+    // Reversa del motor: false -> el torque pedido se limita a >= 0 (saturacion inferior con anti-windup)
+    void setReversa(bool permitir) { _permitirReversa = permitir; }
+    bool getReversa() const { return _permitirReversa; }
 
     // Ganancias del LQR (comando L<k1>,<k2>), en N m/rad y N m s/rad (K de lqr_aero.m)
     void setLQR(float K1, float K2);

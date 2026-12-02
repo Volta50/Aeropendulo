@@ -48,6 +48,15 @@ const float LQR_K1_INICIAL = 0.02865f;    // [N m / rad]
 const float LQR_K2_INICIAL = 0.005017f;   // [N m s / rad]
 
 // ============================================================
+// REVERSA DEL MOTOR
+// ============================================================
+// false: el torque pedido se limita a >= 0 (la helice solo empuja hacia angulos positivos; para bajar
+//        se deja caer por gravedad). Es lo que supone el modelo de MATLAB (tau_min = 0).
+//        Consecuencia: por encima de ~150-180° no hay con que frenar si se pasa; no pedir 180°.
+// true : comportamiento de v6 (el motor invierte el giro cuando la ley pide torque negativo).
+const bool PERMITIR_REVERSA = false;
+
+// ============================================================
 // CONTROLADOR INICIAL
 // ============================================================
 // 0 = PID (por defecto, mismo comportamiento que v5)
@@ -81,6 +90,7 @@ void setup() {
   controlador.setSamplingTime(lazo.periodSec());
   controlador.setPID(KP_INICIAL, KI_INICIAL, KD_INICIAL);
   controlador.setLQR(LQR_K1_INICIAL, LQR_K2_INICIAL);
+  controlador.setReversa(PERMITIR_REVERSA);
   if (!controlador.setControllerType(CONTROLADOR_INICIAL)) {
     controlador.setControllerType(0);   // Ts distinto al de hinfCoeffs.h: se queda en PID
   }
