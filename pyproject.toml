@@ -2,16 +2,16 @@
 name = "aeropendulo"
 version = "0.1.0"
 description = "Add your description here"
-readme = "README.md"
 authors = [
     { name = "Alejandro Jimenez", email = "alejandro.jz1312@gmail.com" }
 ]
 requires-python = ">=3.11"
 dependencies = [
     "matplotlib>=3.11.2",
+    "numpy>=2.4.6",
     "pandas>=3.1.1",
+    "pyserial>=3.5",
     "scipy>=1.17.1",
-    "serial>=0.0.97",
 ]
 
 [project.scripts]

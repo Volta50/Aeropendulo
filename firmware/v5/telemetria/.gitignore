@@ -1,0 +1,7 @@
+# Las capturas se quedan locales: solo se versionan los CSV usados en el analisis.
+# Para versionar uno nuevo, agregar una excepcion "!ruta" (o git add -f).
+registros/*.csv
+experimentos/*.csv
+
+!experimentos/rampa_02_2026-11-29_22-28-25.csv
+!registros/registro_datos_2026-11-29_22-54-00_recorte_120-245s.csv
